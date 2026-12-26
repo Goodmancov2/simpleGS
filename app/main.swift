@@ -36,6 +36,7 @@ struct SplatViewerApp: App {
                     Button("Reset View") { stage.goHome() }.keyboardShortcut("r").disabled(!stage.ready || stage.state.home)
                     Button("Use as Opening View") { stage.keepView() }.disabled(!stage.ready || stage.state.home)
                     Button("Turn Upright") { stage.nextUp() }.disabled(!stage.ready)
+                    Menu("LUT") { LutChoices(); Divider(); Button("Open LUTs Folder") { Luts.shared.showFolder() } }.disabled(!stage.ready)
                     Divider()
                     Button(adjusting ? "Hide Adjustments" : "Show Adjustments") { adjusting.toggle() }.keyboardShortcut("i").disabled(stage.file == nil)
                     Divider()

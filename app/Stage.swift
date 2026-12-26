@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
         let s = view.pixels
         engine = engine_new(Unmanaged.passUnretained(view.metal).toOpaque(), UInt32(s.width), UInt32(s.height)) { DispatchQueue.main.async { Stage.shared.refresh() } }
         engine_full_sharpness(engine!, UserDefaults.standard.bool(forKey: "sharp"))
-        if let file { engine_open(engine!, file.path) }
+        if let file { engine_open(engine!, file.path); Luts.shared.opened(file) }
     }
     private func refresh() {
         guard let engine else { return }
@@ -33,9 +33,20 @@ import UniformTypeIdentifiers
         guard url != file else { return }
         file = url; state = EngineState()
         state.phase = PhaseOpening.rawValue
-        if let engine { engine_open(engine, url.path) }
+        if let engine { engine_open(engine, url.path); Luts.shared.opened(url) }
     }
     func close() { file = nil; state = EngineState(); if let engine { engine_close(engine) } }
+
+    /// Reads the file, so not on the main thread. Returns what went wrong, if anything.
+    func lut(_ u: URL?) -> String? {
+        guard let engine else { return nil }
+        var b = [CChar](repeating: 0, count: 500)
+        let n = u.map { engine_look(engine, $0.path, &b, b.count) } ?? engine_look(engine, nil, &b, b.count)
+        guard n > 0 else { return nil }
+        _ = engine_look(engine, nil, &b, 0) // not the one before it either
+        return String(decoding: b[..<n].map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+    func lutStrength(_ v: Double) { if let engine { engine_look_strength(engine, Float(v)) } }
 
     func goHome() { if let engine { engine_go_home(engine) } }
     func nextUp() { if let engine { engine_next_up(engine) } }
@@ -145,6 +156,7 @@ final class SplatView: NSView {
         case "]": s.lens = min(200, s.lens * 1.12)
         case "[": s.lens = max(14, s.lens / 1.12)
         case "u": s.nextUp()
+        case "l": Luts.shared.next()
         case "\u{1b}": if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) } else { leave() }
         default: super.keyDown(with: e)
         }

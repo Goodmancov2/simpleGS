@@ -1,5 +1,6 @@
 //! Drawing. Splats go on from the nearest to the furthest, and places that are already solid are skipped.
 use crate::load::{self, Cloud, Sheen, Splat};
+use crate::lut::Lut;
 use crate::order::Look;
 use futures_lite::future::block_on;
 use rayon::prelude::*;
@@ -49,15 +50,25 @@ impl Scene {
 
 /// How one picture is drawn. `f` is the lens in pixels across the full picture; `share` is how much of the full resolution to use.
 #[derive(Clone, Copy)]
-pub struct How { pub f: f32, pub share: f32, pub finest: f32, pub light: f32, pub back: f32, /// how solid a place must be before nothing more is drawn behind it
+pub struct How { pub f: f32, pub share: f32, pub finest: f32, pub light: f32, pub look: f32, /// how much of the LUT, 0 to 1
+    pub back: f32, /// how solid a place must be before nothing more is drawn behind it
     pub solid: f32, /// leave out what the picture before this one did not show (for moving pictures)
     pub skip: bool }
 
 struct Ties { make: BindGroup, close: [BindGroup; 2], dots: BindGroup, mask: BindGroup }
-pub struct Painter { size: (u32, u32), pic: TextureView, solid: TextureView, view: Buffer, old: Buffer, tiles: Buffer, lots: Buffer, corners: Buffer, make: ComputePipeline, add_up: ComputePipeline, close_up: ComputePipeline, tile_up: ComputePipeline, dots: RenderPipeline, full: RenderPipeline, show: RenderPipeline, sampler: Sampler, ties: Option<Ties>, last: BindGroup, tiling: BindGroup, before: Option<[[f32; 4]; 7]> }
+pub struct Painter { size: (u32, u32), pic: TextureView, solid: TextureView, view: Buffer, old: Buffer, tiles: Buffer, lots: Buffer, corners: Buffer, make: ComputePipeline, add_up: ComputePipeline, close_up: ComputePipeline, tile_up: ComputePipeline, dots: RenderPipeline, full: RenderPipeline, show: RenderPipeline, sampler: Sampler, ties: Option<Ties>, cube: TextureView, last: BindGroup, tiling: BindGroup, before: Option<[[f32; 4]; 7]> }
 
 /// The picture is drawn in lots, nearest first, with a check for solid places after each.
 const LOTS: u32 = 6;
+
+/// The colours of a look, for the graphics card.
+pub fn cube(g: &Gpu, l: &Lut) -> TextureView {
+    let size = Extent3d { width: l.size, height: l.size, depth_or_array_layers: l.size };
+    let t = g.dev.create_texture(&TextureDescriptor { label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D3, format: TextureFormat::Rgba32Float, usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, view_formats: &[] });
+    let v: Vec<[f32; 4]> = l.to.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
+    g.que.write_texture(t.as_image_copy(), bytemuck::cast_slice(&v), TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(l.size * 16), rows_per_image: Some(l.size) }, size);
+    t.create_view(&Default::default())
+}
 
 fn targets(g: &Gpu, (w, h): (u32, u32)) -> (TextureView, TextureView) {
     let t = |format, usage| g.dev.create_texture(&TextureDescriptor { label: None, size: Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2, format, usage, view_formats: &[] }).create_view(&Default::default());
@@ -86,13 +97,14 @@ impl Painter {
         let sampler = d.create_sampler(&SamplerDescriptor { mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..Default::default() });
         let (pic, solid) = targets(g, size);
         let tiles = Self::tiles(g, size);
-        let (last, tiling) = Self::plain_ties(g, &show, &tile_up, &pic, &solid, &sampler, &view, &tiles);
-        Painter { size, pic, solid, view, old, tiles, lots, corners, make, add_up, close_up, tile_up, dots, full, show, sampler, ties: None, last, tiling, before: None }
+        let cube = cube(g, &Lut { size: 2, to: vec![[0.0; 3]; 8] }); // not used until there is a look
+        let (last, tiling) = Self::plain_ties(g, &show, &tile_up, &pic, &solid, &sampler, &view, &tiles, &cube);
+        Painter { size, pic, solid, view, old, tiles, lots, corners, make, add_up, close_up, tile_up, dots, full, show, sampler, ties: None, cube, last, tiling, before: None }
     }
     fn tiles(g: &Gpu, (w, h): (u32, u32)) -> Buffer { g.dev.create_buffer(&BufferDescriptor { label: None, size: (w.div_ceil(8) * h.div_ceil(8) * 4) as u64, usage: BufferUsages::STORAGE, mapped_at_creation: false }) }
     #[allow(clippy::too_many_arguments)]
-    fn plain_ties(g: &Gpu, show: &RenderPipeline, tile_up: &ComputePipeline, pic: &TextureView, solid: &TextureView, sampler: &Sampler, view: &Buffer, tiles: &Buffer) -> (BindGroup, BindGroup) {
-        (tie(g, &show.get_bind_group_layout(0), &[(0, BindingResource::TextureView(pic)), (1, BindingResource::Sampler(sampler)), (2, view.as_entire_binding())]),
+    fn plain_ties(g: &Gpu, show: &RenderPipeline, tile_up: &ComputePipeline, pic: &TextureView, solid: &TextureView, sampler: &Sampler, view: &Buffer, tiles: &Buffer, cube: &TextureView) -> (BindGroup, BindGroup) {
+        (tie(g, &show.get_bind_group_layout(0), &[(0, BindingResource::TextureView(pic)), (1, BindingResource::Sampler(sampler)), (2, view.as_entire_binding()), (8, BindingResource::TextureView(cube))]),
          tie(g, &tile_up.get_bind_group_layout(0), &[(2, view.as_entire_binding()), (6, BindingResource::TextureView(solid)), (7, tiles.as_entire_binding())]))
     }
     /// Call `show_scene` again afterwards.
@@ -101,8 +113,10 @@ impl Painter {
         (self.pic, self.solid) = targets(g, size);
         self.tiles = Self::tiles(g, size);
         self.before = None;
-        (self.last, self.tiling) = Self::plain_ties(g, &self.show, &self.tile_up, &self.pic, &self.solid, &self.sampler, &self.view, &self.tiles);
+        self.tie_up(g);
     }
+    fn tie_up(&mut self, g: &Gpu) { (self.last, self.tiling) = Self::plain_ties(g, &self.show, &self.tile_up, &self.pic, &self.solid, &self.sampler, &self.view, &self.tiles, &self.cube); }
+    pub fn set_cube(&mut self, g: &Gpu, c: TextureView) { self.cube = c; self.tie_up(g); }
     pub fn show_scene(&mut self, g: &Gpu, s: &Scene) {
         let b = |b: &'_ Buffer| b.clone();
         let (view, old, tiles, lots, dots, sums, list) = (b(&self.view), b(&self.old), b(&self.tiles), b(&self.lots), b(&s.dots), b(&s.sums), b(&s.list));
@@ -123,7 +137,7 @@ impl Painter {
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let (pw, ph) = ((w * how.share).round(), (h * how.share).round());
         let v = |a: glam::Vec3, k: f32| [a.x, a.y, a.z, k];
-        let u = [v(l.eye, count as f32), v(l.right, how.f / (w * 0.5)), v(l.up, how.f / (h * 0.5)), v(l.ahead, how.f * pw / w), [how.finest, scene.is_some_and(|s| s.shiny) as u32 as f32, how.light, pw / w], [how.back, pw, ph, 0.0], [how.solid, 0.0, 0.0, 0.0]];
+        let u = [v(l.eye, count as f32), v(l.right, how.f / (w * 0.5)), v(l.up, how.f / (h * 0.5)), v(l.ahead, how.f * pw / w), [how.finest, scene.is_some_and(|s| s.shiny) as u32 as f32, how.light, pw / w], [how.back, pw, ph, 0.0], [how.solid, how.look, 0.0, 0.0]];
         let mut old = self.before.filter(|_| how.skip).unwrap_or_default();
         if old[3] != [0.0; 4] { old[5][3] = 1.0; }
         g.que.write_buffer(&self.view, 0, bytemuck::cast_slice(&u));
@@ -160,7 +174,7 @@ fn tie(g: &Gpu, layout: &BindGroupLayout, all: &[(u32, BindingResource)]) -> Bin
 }
 
 /// Takes pictures off screen.
-pub struct Studio { painter: Painter, t: Texture, b: Buffer, size: (u32, u32), row: u32 }
+pub struct Studio { pub painter: Painter, t: Texture, b: Buffer, size: (u32, u32), row: u32 }
 impl Studio {
     pub fn new(g: &Gpu, s: &Scene, (w, h): (u32, u32)) -> Studio {
         let mut painter = Painter::new(g, TextureFormat::Rgba8Unorm, (w, h));

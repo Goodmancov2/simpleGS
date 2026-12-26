@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private let updates = Updates.shared, hub = GitHub.shared
+    private let updates = Updates.shared, hub = GitHub.shared, luts = Luts.shared
     @AppStorage("look for updates") private var byItself = true
     @State private var chosen: Repo.ID?
     @State private var adding = false
@@ -28,6 +28,11 @@ struct SettingsView: View {
                 Button("Add Repository…") { adding = true }
             } header: { Text("GitHub Repositories") } footer: {
                 Text(hub.downloads.map { "Downloaded splats are kept in \($0.path(percentEncoded: false))" } ?? "Add a folder to the sidebar to keep downloads in.").frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.secondary)
+            }
+            Section("LUTs") {
+                LabeledContent {
+                    Button("Choose…") { luts.askForFolder() }
+                } label: { Text("LUTs Folder"); Text(luts.folder?.path(percentEncoded: false) ?? "Not chosen yet") }
             }
         }
         .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)

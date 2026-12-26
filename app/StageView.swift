@@ -71,6 +71,7 @@ private struct Adjustments: View {
                 LabeledContent("Modified", value: (v?.contentModificationDate ?? .now).formatted(date: .abbreviated, time: .omitted))
                 LabeledContent("Folder") { Button(file.deletingLastPathComponent().lastPathComponent) { NSWorkspace.shared.activateFileViewerSelecting([file]) }.buttonStyle(.link).help("Show in Finder") }
             }
+            LutSection()
         }
         .formStyle(.grouped)
         .disabled(!stage.ready)
@@ -92,7 +93,7 @@ private struct Dial: View {
 
 struct MovingAround: View {
     @Environment(\.dismiss) private var dismiss
-    private let ways = [("Look around", "Drag"), ("Move closer or further", "Scroll or pinch"), ("Slide sideways", "Right-drag, or Shift-drag"), ("Turn around a spot", "Double-click it"), ("Walk", "W A S D"), ("Go down or up", "Q or E"), ("Reset the view", "R"), ("Change the light", "B"), ("Change the lens", "[ or ]"), ("Back to the library", "Esc")]
+    private let ways = [("Look around", "Drag"), ("Move closer or further", "Scroll or pinch"), ("Slide sideways", "Right-drag, or Shift-drag"), ("Turn around a spot", "Double-click it"), ("Walk", "W A S D"), ("Go down or up", "Q or E"), ("Reset the view", "R"), ("Change the light", "B"), ("Change the lens", "[ or ]"), ("Try the next LUT", "L"), ("Back to the library", "Esc")]
     var body: some View {
         Form { ForEach(ways, id: \.0) { LabeledContent($0.0, value: $0.1) } }
             .formStyle(.grouped).scrollDisabled(true).fixedSize(horizontal: false, vertical: true).frame(width: 420)

@@ -1,7 +1,7 @@
 struct Splat { p: vec3f, size: u32, rest: vec4u };
 struct Dot { p: vec3f, a: u32, b: vec4u };
 // right/up/ahead: directions, with f/half-width, f/half-height and f in pixels in w; eye.w: number of splats
-// how: 1 / faintest part drawn, has sheen, brightness, share of the picture in use; back: grey behind everything, width and height in pixels, hide hidden splats; solid.x: how solid is solid enough
+// how: 1 / faintest part drawn, has sheen, brightness, share of the picture in use; back: grey behind everything, width and height in pixels, hide hidden splats; solid: how solid is solid enough, how much of the look (LUT) to use
 struct View { eye: vec4f, right: vec4f, up: vec4f, ahead: vec4f, how: vec4f, back: vec4f, solid: vec4f };
 @group(0) @binding(0) var<uniform> v: View;
 @group(0) @binding(1) var<storage, read> splats: array<Splat>;
@@ -107,9 +107,20 @@ struct Out { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) 
     let size = vec2u(u.back.yz); let most = (size + 7u) / 8u; if any(id.xy >= most) { return; } var m = 1.0;
     for (var y = 0u; y < 8u; y++) { for (var x = 0u; x < 8u; x++) { m = min(m, textureLoad(solid, min(id.xy * 8u + vec2u(x, y), size - 1u), 0)); } } tile[id.y * most.x + id.x] = m;
 }
+@group(0) @binding(8) var cube: texture_3d<f32>;
+// What the look turns a colour into: between the points of its cube, in the pyramid the colour lies in (as src/lut.rs).
+fn look(c: vec3f) -> vec3f {
+    let x = c * (f32(textureDimensions(cube).x) - 1.0); let i = min(vec3i(x), vec3i(textureDimensions(cube)) - 2); let f = x - vec3f(i);
+    let a = select(select(vec3i(0, 0, 1), vec3i(0, 1, 0), f.y >= f.z), vec3i(1, 0, 0), f.x >= f.y && f.x >= f.z);
+    let b = vec3i(1) - select(select(vec3i(0, 0, 1), vec3i(0, 1, 0), f.y < f.z && f.y < f.x), vec3i(1, 0, 0), f.x < f.y && f.x < f.z);
+    let hi = max(f.x, max(f.y, f.z)); let lo = min(f.x, min(f.y, f.z)); let mid = f.x + f.y + f.z - hi - lo;
+    return textureLoad(cube, i, 0).rgb * (1.0 - hi) + textureLoad(cube, i + a, 0).rgb * (hi - mid) + textureLoad(cube, i + b, 0).rgb * (mid - lo) + textureLoad(cube, i + 1, 0).rgb * lo;
+}
 @fragment fn show_f(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(pic)); var c: vec4f;
     if u.how.w > 0.999 { c = textureLoad(pic, vec2i(at.xy), 0); } else { c = textureSampleLevel(pic, smooth_, min(at.xy * u.how.w, size * u.how.w - 0.5) / size, 0.0); }
-    let rgb = select(c.rgb + u.back.x * (1.0 - c.a), c.rgb / c.a, c.a > u.solid.x) * u.how.z; let n = fract(52.9829189 * fract(dot(floor(at.xy), vec2f(0.06711056, 0.00583715)))) - 0.5;
+    var rgb = clamp(select(c.rgb + u.back.x * (1.0 - c.a), c.rgb / c.a, c.a > u.solid.x) * u.how.z, vec3f(0.0), vec3f(1.0));
+    if u.solid.y > 0.0 { rgb = mix(rgb, look(rgb), u.solid.y); }
+    let n = fract(52.9829189 * fract(dot(floor(at.xy), vec2f(0.06711056, 0.00583715)))) - 0.5;
     return vec4f(clamp(rgb + n / 255.0, vec3f(0.0), vec3f(1.0)), 1.0);
 }

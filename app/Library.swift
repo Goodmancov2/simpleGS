@@ -76,7 +76,7 @@ let kinds: Set<String> = ["splatscene", "ply", "spz", "splat"]
         let to = s.url.deletingLastPathComponent().appending(path: "\(name).\(s.url.pathExtension)")
         do { try FileManager.default.moveItem(at: s.url, to: to) } catch { return error.localizedDescription }
         engine_renamed(s.url.path, to.path)
-        Covers.shared.renamed(s.url, to)
+        Covers.shared.renamed(s.url, to); Luts.shared.renamed(s.url, to)
         recent = recent.map { $0 == s.url ? to : $0 }; keep()
         selected = to; look()
         return nil

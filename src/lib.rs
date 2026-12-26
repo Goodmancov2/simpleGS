@@ -3,6 +3,7 @@
 mod camera;
 mod gpu;
 mod load;
+mod lut;
 mod order;
 
 use camera::Camera;
@@ -19,7 +20,7 @@ unsafe impl Send for Context {}
 enum Cmd {
     Open(PathBuf), Close, Loaded(PathBuf, Result<Box<Scene>, String>), Sorted(u32, Look, Vec<u32>),
     Size(u32, u32), Wake, Orbit(f32, f32), Slide(f32, f32), Zoom(f32), Focus(f32, f32), Walk(Vec3),
-    Light(f32), Lens(f32), NextUp, Home, Keep, Sharp(bool), Picture(u32, Context, PictureDone),
+    Light(f32), Lens(f32), Look(Option<Box<lut::Lut>>), HowMuch(f32), NextUp, Home, Keep, Sharp(bool), Picture(u32, Context, PictureDone),
 }
 type Job = (u32, Arc<Vec<[f32; 4]>>, Look);
 
@@ -34,7 +35,7 @@ const FAILED: i32 = 3;
 pub struct Engine { line: mpsc::Sender<Cmd>, told: Arc<Mutex<(State, String)>> }
 
 const BACK: f32 = 0.067;
-const BEST: How = How { f: 0.0, share: 1.0, finest: 400.0, light: 1.0, back: BACK, solid: 0.992, skip: false };
+const BEST: How = How { f: 0.0, share: 1.0, finest: 400.0, light: 1.0, look: 0.0, back: BACK, solid: 0.992, skip: false };
 const QUICK: How = How { finest: 100.0, solid: 0.95, skip: true, ..BEST };
 
 /// macOS keeps big freed pieces of memory for next time. A splat's are too big for that, so they are asked for and given
@@ -75,18 +76,18 @@ fn note(f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) {
 fn opening(g: &Gpu, s: &Scene, file: &Path) -> (Camera, f32) {
     let (c, light) = Camera::read(&notes()["views"][file.to_string_lossy().as_ref()]).or_else(|| Camera::read(&s.info["view"])).unwrap_or_else(|| (Camera::guess(&s.at), None));
     let light = light.unwrap_or_else(|| {
-        let p = shoot(g, s, &mut Studio::new(g, s, (320, 200)), &mut Sorter::default(), &c, 1.0, (320, 200));
+        let p = shoot(g, s, &mut Studio::new(g, s, (320, 200)), &mut Sorter::default(), &c, (1.0, 0.0), (320, 200));
         let mut m: Vec<u8> = p.chunks(3).map(|c| (c[0] as u32 * 54 + c[1] as u32 * 183 + c[2] as u32 * 19 >> 8) as u8).collect();
         m.sort();
         (80.0 / (m[m.len() / 2] as f32).max(1.0)).clamp(1.0, 1.7)
     });
     (c, light)
 }
-fn shoot(g: &Gpu, s: &Scene, studio: &mut Studio, sorter: &mut Sorter, c: &Camera, light: f32, (w, h): (u32, u32)) -> Vec<u8> {
+fn shoot(g: &Gpu, s: &Scene, studio: &mut Studio, sorter: &mut Sorter, c: &Camera, (light, look): (f32, f32), (w, h): (u32, u32)) -> Vec<u8> {
     let l = c.look(w as f32, h as f32);
     let v = sorter.sort(&s.at, &l);
     s.set_order(g, &v);
-    studio.shoot(g, s, v.len() as u32, &l, &How { f: c.lens(w as f32, h as f32), light, ..BEST })
+    studio.shoot(g, s, v.len() as u32, &l, &How { f: c.lens(w as f32, h as f32), light, look, ..BEST })
 }
 
 struct Shown { surface: wgpu::Surface<'static>, setup: wgpu::SurfaceConfiguration, painter: Painter }
@@ -95,13 +96,14 @@ struct Shown { surface: wgpu::Surface<'static>, setup: wgpu::SurfaceConfiguratio
 struct Show {
     gpu: Gpu, shown: Shown, line: mpsc::Sender<Cmd>, told: Arc<Mutex<(State, String)>>, changed: extern "C" fn(),
     scene: Option<Scene>, file: Option<PathBuf>, loading: bool, waiting: Option<PathBuf>, closed: bool, phase: i32, trouble: String, drawn: bool,
-    now: Camera, goal: Camera, home: Camera, light: f32, light_goal: f32, home_light: f32, walk: Vec3,
+    now: Camera, goal: Camera, home: Camera, light: f32, light_goal: f32, home_light: f32, walk: Vec3, cube: Option<wgpu::TextureView>, how_much: f32,
     jobs: mpsc::Sender<Job>, turn_no: u32, asked: Option<Look>, sorted: Option<Look>, count: u32,
     last: Instant, gap: f32, share: f32, always_best: bool, need: bool,
 }
 
 impl Show {
     fn size(&self) -> (f32, f32) { (self.shown.setup.width as f32, self.shown.setup.height as f32) }
+    fn look(&self) -> f32 { if self.cube.is_some() { self.how_much } else { 0.0 } }
     fn let_go(&mut self) {
         self.scene = None; self.count = 0; self.sorted = None; self.asked = None; self.turn_no += 1; self.drawn = false; self.walk = Vec3::ZERO; self.file = None;
         self.shown.painter.clear_scene();
@@ -160,6 +162,8 @@ impl Show {
             },
             Cmd::Wake => {}
             Cmd::Sharp(on) => self.always_best = on,
+            Cmd::HowMuch(v) => self.how_much = v.clamp(0.0, 1.0),
+            Cmd::Look(l) => { self.cube = l.map(|l| gpu::cube(&self.gpu, &l)); if let Some(c) = &self.cube { self.shown.painter.set_cube(&self.gpu, c.clone()); } }
             _ if self.scene.is_none() => {}
             Cmd::Orbit(dx, dy) => { self.goal.turn += dx / h * 3.2; self.goal.tilt = (self.goal.tilt + dy / h * 3.2).clamp(-1.5, 1.5); }
             Cmd::Slide(dx, dy) => { let k = self.goal.away / self.goal.lens(w, h); self.goal.slide(-dx * k, dy * k, 0.0, w, h); }
@@ -182,7 +186,9 @@ impl Show {
                 let k = (wide as f32 / w).max(1.0);
                 let size = ((w * k) as u32, (h * k) as u32);
                 let s = self.scene.as_ref().unwrap();
-                let p = shoot(&self.gpu, s, &mut Studio::new(&self.gpu, s, size), &mut Sorter::default(), &self.now, self.light, size);
+                let mut studio = Studio::new(&self.gpu, s, size);
+                if let Some(c) = &self.cube { studio.painter.set_cube(&self.gpu, c.clone()); }
+                let p = shoot(&self.gpu, s, &mut studio, &mut Sorter::default(), &self.now, (self.light, self.look()), size);
                 self.asked = None; self.sorted = None; self.turn_no += 1;
                 done(context.0, p.as_ptr(), size.0, size.1);
             }
@@ -206,8 +212,8 @@ impl Show {
         // Keep to about 30 pictures a second by drawing fewer pixels while moving, never fewer than half each way.
         if moving && gap < 0.25 { self.gap += (gap - self.gap) * 0.2; if self.gap > 0.036 { self.share = (self.share - 0.03).max(0.5); } else if self.gap < 0.027 { self.share = (self.share + 0.015).min(1.0); } }
         let done = !moving && self.sorted == Some(look);
-        let (f, light) = (self.now.lens(w, h), self.light);
-        let how = if done { How { f, light, ..BEST } } else { How { f, light, share: if self.always_best { 1.0 } else { self.share }, ..QUICK } };
+        let (f, light, look_) = (self.now.lens(w, h), self.light, self.look());
+        let how = if done { How { f, light, look: look_, ..BEST } } else { How { f, light, look: look_, share: if self.always_best { 1.0 } else { self.share }, ..QUICK } };
         // Nothing to show until the first sort is back.
         if self.scene.is_some() && self.count == 0 { return false; }
         let v = &mut self.shown;
@@ -257,7 +263,7 @@ pub unsafe extern "C" fn engine_new(layer: *mut c_void, width: u32, height: u32,
     std::thread::spawn(move || { let mut s = Sorter::default(); while let Ok(mut j) = todo.recv() { while let Ok(newer) = todo.try_recv() { j = newer; } let v = s.sort(&j.1, &j.2); let _ = back.send(Cmd::Sorted(j.0, j.2, v)); } });
     let told = Arc::new(Mutex::new((State::default(), String::new())));
     let c = Camera::guess(&[]);
-    let show = Show { gpu, shown: Shown { surface, setup, painter }, line: line.clone(), told: told.clone(), changed, scene: None, file: None, loading: false, waiting: None, closed: false, phase: EMPTY, trouble: String::new(), drawn: false, now: c, goal: c, home: c, light: 1.0, light_goal: 1.0, home_light: 1.0, walk: Vec3::ZERO, jobs, turn_no: 0, asked: None, sorted: None, count: 0, last: Instant::now(), gap: 0.03, share: 0.75, always_best: false, need: true };
+    let show = Show { gpu, shown: Shown { surface, setup, painter }, line: line.clone(), told: told.clone(), changed, scene: None, file: None, loading: false, waiting: None, closed: false, phase: EMPTY, trouble: String::new(), drawn: false, now: c, goal: c, home: c, light: 1.0, light_goal: 1.0, home_light: 1.0, walk: Vec3::ZERO, cube: None, how_much: 1.0, jobs, turn_no: 0, asked: None, sorted: None, count: 0, last: Instant::now(), gap: 0.03, share: 0.75, always_best: false, need: true };
     std::thread::Builder::new().name("drawing".into()).spawn(move || show.run(heard)).expect("a thread to draw on");
     Box::into_raw(Box::new(Engine { line, told }))
 }
@@ -283,6 +289,16 @@ impl Engine { fn say(&self, c: Cmd) { let _ = self.line.send(c); } }
 #[unsafe(no_mangle)] pub extern "C" fn engine_walk(e: &Engine, right: f32, up: f32, forward: f32) { e.say(Cmd::Walk(Vec3::new(right, up, forward))); }
 #[unsafe(no_mangle)] pub extern "C" fn engine_light(e: &Engine, v: f32) { e.say(Cmd::Light(v)); }
 #[unsafe(no_mangle)] pub extern "C" fn engine_lens(e: &Engine, mm: f32) { e.say(Cmd::Lens(mm)); }
+/// Reads the LUT on the thread that asks. Returns the length of what went wrong, 0 if nothing did. No file: no look.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn engine_look(e: &Engine, file: *const c_char, out: *mut u8, room: usize) -> usize {
+    if file.is_null() { e.say(Cmd::Look(None)); return 0; }
+    match lut::open(&unsafe { path(file) }) {
+        Ok(l) => { e.say(Cmd::Look(Some(Box::new(l)))); 0 }
+        Err(t) => { let n = t.floor_char_boundary(room); unsafe { std::ptr::copy_nonoverlapping(t.as_ptr(), out, n) }; n }
+    }
+}
+#[unsafe(no_mangle)] pub extern "C" fn engine_look_strength(e: &Engine, v: f32) { e.say(Cmd::HowMuch(v)); }
 #[unsafe(no_mangle)] pub extern "C" fn engine_next_up(e: &Engine) { e.say(Cmd::NextUp); }
 #[unsafe(no_mangle)] pub extern "C" fn engine_go_home(e: &Engine) { e.say(Cmd::Home); }
 #[unsafe(no_mangle)] pub extern "C" fn engine_keep_view(e: &Engine) { e.say(Cmd::Keep); }
@@ -297,14 +313,43 @@ pub unsafe extern "C" fn engine_cover(file: *const c_char, w: u32, h: u32, turns
     let (file, g, mut sorter) = (unsafe { path(file) }, Gpu::new(), Sorter::default());
     let s = match load::open(&file) { Ok(c) if !c.splats.is_empty() => Scene::new(&g, c), Ok(_) => return 0, Err(e) => { eprintln!("{e}"); return 0 } };
     let (c, light) = opening(&g, &s, &file);
-    let p = shoot(&g, &s, &mut Studio::new(&g, &s, (w, h)), &mut sorter, &c, light, (w, h));
+    let p = shoot(&g, &s, &mut Studio::new(&g, &s, (w, h)), &mut sorter, &c, (light, 0.0), (w, h));
     picture(context, p.as_ptr(), w, h);
     let small = (w / 2, h / 2);
     let mut studio = Studio::new(&g, &s, small);
     for k in 0..turns {
         let c = Camera { turn: c.turn + k as f32 / turns as f32 * std::f32::consts::TAU, ..c };
-        let p = shoot(&g, &s, &mut studio, &mut sorter, &c, light, small);
+        let p = shoot(&g, &s, &mut studio, &mut sorter, &c, (light, 0.0), small);
         picture(context, p.as_ptr(), small.0, small.1);
     }
     s.at.len() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// SPLAT=a file: the picture with a LUT is the picture without it, put through the LUT.
+    #[test]
+    #[ignore]
+    fn a_look_colours_the_picture() {
+        let (file, g) = (PathBuf::from(std::env::var("SPLAT").unwrap()), Gpu::new());
+        let s = Scene::new(&g, load::open(&file).unwrap());
+        let (c, light) = opening(&g, &s, &file);
+        let n = 33usize;
+        let l = lut::Lut { size: 33, to: (0..n * n * n).map(|i| { let c = [i % n, i / n % n, i / n / n].map(|v| v as f32 / 32.0); [c[2].sqrt(), c[0] * c[1], 1.0 - c[0]] }).collect() };
+        let mut studio = Studio::new(&g, &s, (640, 400));
+        studio.painter.set_cube(&g, gpu::cube(&g, &l));
+        let mut sorter = Sorter::default();
+        let mut take = |look| shoot(&g, &s, &mut studio, &mut sorter, &c, (light, look), (640, 400));
+        let (plain, half, full) = (take(0.0), take(0.5), take(1.0));
+        let (mut off, mut off_half) = (0.0, 0.0);
+        for i in (0..plain.len()).step_by(3) {
+            let p: [f32; 3] = std::array::from_fn(|k| plain[i + k] as f32 / 255.0);
+            for (k, v) in l.at(p).into_iter().enumerate() { off += (full[i + k] as f32 - v * 255.0).abs(); off_half += (half[i + k] as f32 - (v + p[k]) * 127.5).abs(); }
+        }
+        let n = plain.len() as f32;
+        println!("on average {} and {} of 255 off", off / n, off_half / n);
+        assert!(off / n < 2.0 && off_half / n < 1.5);
+        assert!(plain.iter().zip(&full).filter(|(a, b)| a.abs_diff(**b) > 20).count() > plain.len() / 2);
+    }
 }

@@ -35,6 +35,11 @@ void engine_walk(const Engine *_Nonnull e, float right, float up, float forward)
 
 void engine_light(const Engine *_Nonnull e, float light);
 void engine_lens(const Engine *_Nonnull e, float mm);
+/// Colours everything with a LUT (a .cube file), or no longer if there is none. Reads the file before it returns: 0 if all is
+/// well, else the number of bytes written about what went wrong; the look stays as it was then.
+size_t engine_look(const Engine *_Nonnull e, const char *_Nullable path, char *_Nonnull out, size_t room);
+/// How much of the LUT, 0 to 1.
+void engine_look_strength(const Engine *_Nonnull e, float strength);
 void engine_next_up(const Engine *_Nonnull e);
 void engine_go_home(const Engine *_Nonnull e);
 void engine_keep_view(const Engine *_Nonnull e);

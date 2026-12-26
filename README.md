@@ -38,9 +38,19 @@ Move the pointer across a cover to turn the splat. Double-click a cover to open 
 | Reset the view | R |
 | Change the light | B |
 | Change the lens | [ or ] |
+| Try the next LUT | L |
 | Go back to the library | Esc |
 
 The toolbar has buttons to reset the view, save a picture and open the side panel. In the side panel you can set the light and lens, turn a splat the right way up, and choose the view it opens with.
+
+### Colour with LUTs
+
+1. Open a splat, then open the side panel and scroll to the bottom.
+2. Click **LUTs** beside LUTs Folder. The folder opens in Finder.
+3. Put your `.cube` files in it. Folders inside it become submenus.
+4. Go back to Splat Viewer and pick one from the LUT menu, or press L to step through them. Strength sets how much of it you see.
+
+The app remembers the LUT for each splat, and saved pictures include it. To use a different folder, go to Splat Viewer > Settings.
 
 ### Updates
 
