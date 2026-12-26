@@ -4,6 +4,7 @@ struct MainView: View {
     @Bindable private var library = Library.shared
     @Bindable private var hub = GitHub.shared
     @Bindable private var updates = Updates.shared
+    @Bindable private var maker = Maker.shared
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var before = NavigationSplitViewVisibility.all
     @State private var startedInSplat = true // until it is known
@@ -11,24 +12,10 @@ struct MainView: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            Sidebar().navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
-        } detail: {
-            NavigationStack(path: $library.path) {
-                Group {
-                    switch library.place {
-                    case .folder(let f)?: Shelf(place: .folder(f)).id(f)
-                    case .repo(let r)?: RepoShelf(repo: r).id(r)
-                    default: Shelf(place: .recent)
-                    }
-                }
-                .settingsInCorner()
-                .navigationDestination(for: Step.self) { step in
-                    switch step {
-                    case .folder(let f): Shelf(place: .folder(f)).settingsInCorner()
-                    case .splat(let f): StageView(file: f)
-                    }
-                }
+        viewer
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Mode", selection: $maker.showing) { Text("Viewer").tag(false); Text("Creator").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
         }
         .onAppear {
@@ -42,12 +29,14 @@ struct MainView: View {
             if now && !was { before = columns == .detailOnly && !startedInSplat ? .detailOnly : .all; columns = .detailOnly } else if was && !now { columns = before }
         }
         .dropDestination(for: URL.self) { urls, _ in
+            let films = urls.filter(isVideo)
+            if !films.isEmpty { maker.take(films); return true }
             let good = urls.filter { $0.hasDirectoryPath || kinds.contains($0.pathExtension.lowercased()) }
             good.forEach(library.take)
             return !good.isEmpty
         }
         // as in QuickTime, a picture is looked at in the dark
-        .preferredColorScheme(isSplat(library.path.last) ? .dark : nil)
+        .preferredColorScheme(isSplat(library.path.last) && !maker.showing ? .dark : nil)
         .sheet(isPresented: $library.showingHelp) { MovingAround() }
         .sheet(isPresented: $hub.adding) { AddRepository() }
         .sheet(isPresented: $updates.showing) { UpdateSheet() }
@@ -59,14 +48,40 @@ struct MainView: View {
         .onChange(of: library.renaming) { _, s in if let s { newName = s.name } }
         .alert("The splat wasn’t renamed", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {} message: { Text(problem ?? "") }
     }
+    private var viewer: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            Sidebar().navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
+        } detail: {
+            if maker.showing { Creator() } else { shelves }
+        }
+    }
+    private var shelves: some View {
+        NavigationStack(path: $library.path) {
+            Group {
+                switch library.place {
+                case .folder(let f)?: Shelf(place: .folder(f)).id(f)
+                case .repo(let r)?: RepoShelf(repo: r).id(r)
+                default: Shelf(place: .recent)
+                }
+            }
+            .settingsInCorner()
+            .navigationDestination(for: Step.self) { step in
+                switch step {
+                case .folder(let f): Shelf(place: .folder(f)).settingsInCorner()
+                case .splat(let f): StageView(file: f)
+                }
+            }
+        }
+    }
     private func isSplat(_ s: Step?) -> Bool { if case .splat? = s { true } else { false } }
 }
 
 private struct Sidebar: View {
     @Bindable private var library = Library.shared
-    private let hub = GitHub.shared
+    private let hub = GitHub.shared, maker = Maker.shared
     var body: some View {
-        List(selection: $library.place) {
+        // in the creator nothing is chosen, and a click leads back to the viewer
+        List(selection: Binding { maker.showing ? nil : library.place } set: { if let p = $0 { library.place = p; maker.showing = false } }) {
             Label("Recents", systemImage: "clock").tag(Place.recent)
             Section("Folders") {
                 ForEach(library.folders, id: \.self) { f in
@@ -92,11 +107,16 @@ private struct Sidebar: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+            if !maker.showing { MakingRow() }
             Menu {
+                Button("New Splat from Video…", systemImage: "video.badge.plus") { Maker.shared.take() }
+                Divider()
                 Button("Folder…", systemImage: "folder") { library.askForFolder() }
                 Button("GitHub Repository…", systemImage: "cloud") { hub.adding = true }
             } label: { Label("Add", systemImage: "plus") }
                 .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 14)
+            }
         }
     }
 }
@@ -165,7 +185,7 @@ private struct Shelf: View {
         } else if place == .recent {
             ContentUnavailableView { Label("No Recent Splats", systemImage: "clock") } description: { Text("Splats you open appear here.") }
         } else {
-            ContentUnavailableView { Label("No Splats", systemImage: "folder") } description: { Text("Splats you put in this folder appear here.") } actions: { if case .folder(let f) = place { Button("Show in Finder") { NSWorkspace.shared.open(f) } } }
+            ContentUnavailableView { Label("No Splats", systemImage: "folder") } description: { Text("Splats you put in this folder appear here.") } actions: { Button("New Splat from Video…") { Maker.shared.take() }; if case .folder(let f) = place { Button("Show in Finder") { NSWorkspace.shared.open(f) } } }
         }
     }
     private func read() async {

@@ -81,8 +81,11 @@ fn ply(b: &[u8]) -> Res<Cloud> {
     let head = String::from_utf8_lossy(&b[..end]);
     if !head.contains("binary_little_endian") { return Err("Only binary .ply splats can be read, not text ones".into()); }
     let (mut n, mut stride, mut at, mut vertex) = (0usize, 0usize, std::collections::HashMap::new(), false);
+    let mut info = serde_json::Value::Null;
     for l in head.lines() {
         let w: Vec<&str> = l.split_whitespace().collect();
+        // where to stand at first, as noted by the maker
+        if let Some(v) = l.strip_prefix("comment view ").and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()) { info = serde_json::json!({ "view": v }); }
         match w[..] {
             ["element", "vertex", k] => { vertex = true; n = k.parse().map_err(|_| "Bad .ply header")?; }
             ["element", ..] => { if !vertex { return Err("This .ply is packed in a way this app can't read; export it as a normal .ply".into()); } vertex = false; }
@@ -107,7 +110,7 @@ fn ply(b: &[u8]) -> Res<Cloud> {
     let sheen = if terms == 0 { vec![] } else {
         (0..n).into_par_iter().map(|i| { let r = rec(i); let mut v = [0u8; 48]; for (j, t) in sh.iter().enumerate() { for k in 0..3 { v[j * 3 + k] = (f32_at(r, t[k]).clamp(-1.0, 1.0) * 127.0).round() as i8 as u8; } } v }).collect()
     };
-    Ok(Cloud { splats, sheen, ..Default::default() })
+    Ok(Cloud { splats, sheen, info })
 }
 
 fn spz(b: &[u8]) -> Res<Cloud> {

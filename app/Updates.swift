@@ -42,6 +42,7 @@ import SwiftUI
         return Version(number: n, notes: l.body ?? "", link: f.browser_download_url, size: f.size, sum: String(sum.dropFirst(7)))
     }
     func install(_ v: Version) {
+        if MainActor.assumeIsolated({ Maker.shared.busy || Maker.shared.installing != nil }) { state = .failed("A splat is being made. Update when it’s finished."); return }
         state = .fetching(v)
         Task {
             do { try await put(v) } catch { state = .failed(error.localizedDescription); return }
@@ -70,13 +71,11 @@ import SwiftUI
         defer { try? fm.removeItem(at: room) }
         let zip = room.appending(path: "new.zip"), out = room.appending(path: "new")
         try d.write(to: zip)
+        do { try await command("/usr/bin/ditto", ["-x", "-k", zip.path, out.path]) } catch { throw Trouble("The download couldn’t be unpacked. Nothing was changed.") }
         try await Task.detached {
-            let p = Process()
-            p.executableURL = URL(filePath: "/usr/bin/ditto"); p.arguments = ["-x", "-k", zip.path, out.path]; p.standardError = FileHandle.nullDevice
-            try p.run(); p.waitUntilExit()
             let new = out.appending(path: "Splat Viewer.app")
             var code: SecStaticCode?
-            guard p.terminationStatus == 0, let b = Bundle(url: new), b.bundleIdentifier == Bundle.main.bundleIdentifier, b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == v.number,
+            guard let b = Bundle(url: new), b.bundleIdentifier == Bundle.main.bundleIdentifier, b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == v.number,
                   SecStaticCodeCreateWithPath(new as CFURL, [], &code) == errSecSuccess, let code, SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate), nil) == errSecSuccess
             else { throw Trouble("The download isn’t a working copy of version \(v.number). Nothing was changed.") }
             do { _ = try fm.replaceItemAt(app, withItemAt: new) } catch { throw Trouble("The new version couldn’t be put in place. Nothing was changed.") }

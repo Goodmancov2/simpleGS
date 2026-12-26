@@ -46,9 +46,13 @@ let kinds: Set<String> = ["splatscene", "ply", "spz", "splat"]
     /// A file or folder from Finder, a drop or a dialog.
     func take(_ u: URL) {
         let u = u.standardizedFileURL
+        if isVideo(u) { MainActor.assumeIsolated { Maker.shared.take([u]) }; return }
         if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { add(u) } else { open(u) }
     }
-    func open(_ f: URL) { if case .splat? = path.last { path[path.count - 1] = .splat(f) } else { path.append(.splat(f)) } }
+    func open(_ f: URL) {
+        MainActor.assumeIsolated { Maker.shared.showing = false }
+        if case .splat? = path.last { path[path.count - 1] = .splat(f) } else { path.append(.splat(f)) }
+    }
     func add(_ f: URL) {
         let f = URL(filePath: f.path, directoryHint: .isDirectory)
         if !folders.contains(where: { $0.path == f.path }) { folders.append(f); keep() }

@@ -9,4 +9,4 @@ swiftc -O -wmo -swift-version 5 -target arm64-apple-macosx26.0 -sdk /Library/Dev
   -import-objc-header app/engine.h app/*.swift "$CARGO_TARGET_DIR/release/libsplat_engine.a" -framework Metal -framework QuartzCore -Xlinker -dead_strip -o "$CARGO_TARGET_DIR/splat-viewer"
 strip -x "$CARGO_TARGET_DIR/splat-viewer"
 A="$1/Splat Viewer.app"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
-cp "$CARGO_TARGET_DIR/splat-viewer" "$A/Contents/MacOS/"; cp Info.plist "$A/Contents/"; cp icon.icns Assets.car "$A/Contents/Resources/"; codesign --force --sign - "$A" 2>&1; du -sh "$A"
+cp "$CARGO_TARGET_DIR/splat-viewer" "$A/Contents/MacOS/"; cp Info.plist "$A/Contents/"; cp icon.icns Assets.car "$A/Contents/Resources/"; mkdir -p "$A/Contents/Resources/maker"; cp maker/{make,cameras,helper}.py "$A/Contents/Resources/maker/"; codesign --force --sign - "$A" 2>&1; du -sh "$A"
