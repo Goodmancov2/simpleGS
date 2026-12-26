@@ -25,6 +25,7 @@ struct StageView: View {
                 }
             }
             .animation(.default, value: knows)
+            .overlay(alignment: .bottomTrailing) { SettingsButton() }
             .overlay {
                 if stage.failed {
                     ContentUnavailableView { Label("“\(name)” Can’t Be Opened", systemImage: "exclamationmark.triangle") } description: { Text(stage.trouble) } actions: { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) } }

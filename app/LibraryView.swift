@@ -6,6 +6,7 @@ struct MainView: View {
     @Bindable private var updates = Updates.shared
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var before = NavigationSplitViewVisibility.all
+    @State private var startedInSplat = true // until it is known
     @State private var newName = ""
     @State private var problem: String?
 
@@ -21,9 +22,10 @@ struct MainView: View {
                     default: Shelf(place: .recent)
                     }
                 }
+                .settingsInCorner()
                 .navigationDestination(for: Step.self) { step in
                     switch step {
-                    case .folder(let f): Shelf(place: .folder(f))
+                    case .folder(let f): Shelf(place: .folder(f)).settingsInCorner()
                     case .splat(let f): StageView(file: f)
                     }
                 }
@@ -31,12 +33,13 @@ struct MainView: View {
         }
         .onAppear {
             // macOS brings the window back as it was left, which may be with a splat open and the sidebar away
-            DispatchQueue.main.async { columns = isSplat(library.path.last) ? .detailOnly : .all }
+            DispatchQueue.main.async { startedInSplat = isSplat(library.path.last); columns = startedInSplat ? .detailOnly : .all }
         }
         .onChange(of: library.path) { old, new in
             // the sidebar makes room for a splat, and comes back as it was
             let (was, now) = (isSplat(old.last), isSplat(new.last))
-            if now && !was { before = columns == .detailOnly ? .detailOnly : .all; columns = .detailOnly } else if was && !now { columns = before }
+            defer { startedInSplat = false }
+            if now && !was { before = columns == .detailOnly && !startedInSplat ? .detailOnly : .all; columns = .detailOnly } else if was && !now { columns = before }
         }
         .dropDestination(for: URL.self) { urls, _ in
             let good = urls.filter { $0.hasDirectoryPath || kinds.contains($0.pathExtension.lowercased()) }

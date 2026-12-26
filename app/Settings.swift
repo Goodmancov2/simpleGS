@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// The round button in the bottom right corner.
+struct SettingsButton: View {
+    var body: some View {
+        SettingsLink { Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly).font(.title3) }
+            .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.extraLarge).help("Settings").padding(16)
+    }
+}
+extension View {
+    /// Over a list that scrolls: its last row can be moved clear of the button.
+    func settingsInCorner() -> some View { contentMargins(.bottom, 72, for: .scrollContent).overlay(alignment: .bottomTrailing) { SettingsButton() } }
+}
+
 struct SettingsView: View {
     private let updates = Updates.shared, hub = GitHub.shared, luts = Luts.shared
     @AppStorage("look for updates") private var byItself = true

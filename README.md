@@ -50,8 +50,8 @@ The toolbar has buttons to reset the view, save a picture and open the side pane
 3. Put your `.cube` files in it. Folders inside it become submenus.
 4. Go back to Splat Viewer and pick one from the LUT menu, or press L to step through them. Strength sets how much of it you see.
 
-The app remembers the LUT for each splat, and saved pictures include it. To use a different folder, go to Splat Viewer > Settings.
+The app remembers the LUT for each splat, and saved pictures include it. To use a different folder, open Settings with the round button at the bottom right.
 
 ### Updates
 
-The app checks for a new version once a day and asks before installing it. To check yourself or turn this off, go to Splat Viewer > Settings.
+The app checks for a new version once a day and asks before installing it. To check yourself or turn this off, open Settings with the round button at the bottom right.
