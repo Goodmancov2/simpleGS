@@ -1,7 +1,6 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
-import SwiftUI
 
 /// The other computer that splats can be made on. Both sides sign everything with a key made from its code (see maker/helper.py).
 struct Paired: Codable, Equatable {
@@ -51,6 +50,8 @@ struct Paired: Codable, Equatable {
         let now: Int
         do { let (d, _) = try await Self.session.data(for: h); now = try JSONDecoder().decode(Hello.self, from: d).now } catch is CancellationError { throw CancellationError() } catch {
             try Task.checkCancellation()
+            // this is how macOS answers until the person has allowed it
+            if (error as? URLError)?.code == .notConnectedToInternet { throw Trouble("macOS is keeping Splat Viewer off your local network. Choose Allow if it asks, or turn it on in System Settings > Privacy & Security > Local Network, then try again.") }
             throw Trouble("\(name) doesn’t answer. Check that Splat Helper is open there, and that both computers are on the same network.")
         }
         let nonce = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined(), sum = Self.hex(body)
@@ -85,33 +86,4 @@ struct Paired: Codable, Equatable {
         try await Fetch.get(r, size: size, to: to, part: part)
         guard try await Task.detached(operation: { try sha256(of: to) }).value == sum else { throw Trouble("The splat was damaged on the way. Try again.") }
     }
-}
-
-/// Lets other Macs make their splats on this one, while the app is open.
-@MainActor @Observable final class Helper {
-    static let shared = Helper()
-    private(set) var address: String?
-    private(set) var code: String?
-    private(set) var trouble: String?
-    private(set) var on = false
-    @ObservationIgnored private var process: Process?
-    @ObservationIgnored private var hold: Pipe?
-
-    func start(newCode: Bool = false) {
-        guard process == nil, Maker.shared.tools else { return }
-        let home = Maker.shared.home, out = Pipe(), hold = Pipe()
-        let p = Maker.process("helper.py", ["--folder", home.appending(path: "helper").path, "--with-parent"] + (newCode ? ["--new-code"] : []), home: home)
-        p.standardOutput = out; p.standardInput = hold; p.standardError = FileHandle.nullDevice
-        trouble = nil; on = true
-        do { try p.run() } catch { trouble = "It didn’t start: \(error.localizedDescription)"; on = false; return }
-        process = p; self.hold = hold
-        Task {
-            for await line in lines(of: out.fileHandleForReading) {
-                guard let w = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String] else { continue }
-                if let t = w["trouble"] { trouble = t } else if process === p { address = w["address"]; code = w["code"] }
-            }
-            if process === p { if address == nil, trouble == nil { trouble = "It stopped. Turn it on again." }; process = nil; self.hold = nil; address = nil; code = nil; on = false }
-        }
-    }
-    func stop() { try? hold?.fileHandleForWriting.close(); process = nil; hold = nil; address = nil; code = nil; on = false }
 }

@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Synchronization
 
 struct Repo: Hashable, Codable, Identifiable {
     let owner: String, name: String
@@ -27,8 +26,6 @@ struct Remote: Identifiable, Hashable {
     var id: String { "\(repo.id)|\(release ?? "")|\(path)" }
     var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
 }
-
-struct Trouble: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
 
 /// Repositories in the sidebar, what is in them, and what has been fetched. Only public ones: the app does not sign in.
 @MainActor @Observable final class GitHub {
@@ -157,50 +154,6 @@ struct Trouble: LocalizedError { let errorDescription: String?; init(_ s: String
         fetches[f.id] = x
         x.start(f.link)
     }
-}
-
-/// One download, written where it is going to stay. (macOS's own way puts it on the Mac's disk first.)
-/// Downloads to a file, bit by bit.
-final class Fetch: NSObject, URLSessionDataDelegate {
-    var task: URLSessionDataTask?
-    private let size: Int, to: URL, part: @Sendable (Double) -> Void, done: @Sendable (String?) -> Void
-    private var file: FileHandle?, had = 0, all = 0, last = 0.0, wrong: String?
-    init(size: Int, to: URL, part: @escaping @Sendable (Double) -> Void, done: @escaping @Sendable (String?) -> Void) { self.size = size; self.to = to; self.part = part; self.done = done }
-    /// The same, to wait for. What was fetched so far is removed if it doesn't work out.
-    static func get(_ r: URLRequest, size: Int, to: URL, part: @escaping @Sendable (Double) -> Void) async throws {
-        var f: Fetch?
-        let box = Mutex<Fetch?>(nil)
-        defer { _ = f }
-        let wrong: String? = await withTaskCancellationHandler {
-            await withCheckedContinuation { c in f = Fetch(size: size, to: to, part: part) { c.resume(returning: $0) }; box.withLock { $0 = f }; f!.start(r); if Task.isCancelled { f!.task?.cancel() } }
-        } onCancel: { box.withLock { $0?.task?.cancel() } }
-        if Task.isCancelled || wrong != nil { try? FileManager.default.removeItem(at: to) }
-        try Task.checkCancellation()
-        if let wrong { throw Trouble(wrong + (wrong.hasSuffix(".") ? "" : ".")) }
-    }
-    func start(_ u: URL) { start(URLRequest(url: u)) }
-    func start(_ u: URLRequest) {
-        let c = URLSessionConfiguration.ephemeral
-        c.httpAdditionalHeaders = ["User-Agent": "Splat Viewer"]; c.urlCache = nil
-        let s = URLSession(configuration: c, delegate: self, delegateQueue: nil)
-        task = s.dataTask(with: u); task?.resume(); s.finishTasksAndInvalidate()
-    }
-    func urlSession(_ s: URLSession, dataTask t: URLSessionDataTask, didReceive r: URLResponse, completionHandler go: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let code = (r as? HTTPURLResponse)?.statusCode ?? 200
-        if code != 200 { wrong = code == 404 ? "This file is no longer there. Refresh the list." : "The other side answered with an error (\(code))"; return go(.cancel) }
-        all = r.expectedContentLength > 0 ? Int(r.expectedContentLength) : size
-        FileManager.default.createFile(atPath: to.path, contents: nil)
-        file = try? FileHandle(forWritingTo: to)
-        if file == nil { wrong = "The download couldn’t be saved" }
-        go(file == nil ? .cancel : .allow)
-    }
-    func urlSession(_ s: URLSession, dataTask t: URLSessionDataTask, didReceive d: Data) {
-        do { try file?.write(contentsOf: d) } catch { wrong = "The download couldn’t be saved"; t.cancel(); return }
-        had += d.count
-        let p = min(1, Double(had) / Double(max(1, all)))
-        if p - last > 0.005 { last = p; part(p) }
-    }
-    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { try? file?.close(); done(wrong ?? (e == nil ? nil : "The download was interrupted")) }
 }
 
 // MARK: views

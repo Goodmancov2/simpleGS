@@ -4,3 +4,4 @@ target/
 *.dmg
 *.zip
 notes.md
+*.exe

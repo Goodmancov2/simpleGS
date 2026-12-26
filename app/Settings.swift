@@ -13,7 +13,7 @@ extension View {
 }
 
 struct SettingsView: View {
-    private let updates = Updates.shared, hub = GitHub.shared, luts = Luts.shared, maker = Maker.shared, helper = Helper.shared
+    private let updates = Updates.shared, hub = GitHub.shared, luts = Luts.shared, maker = Maker.shared, tools = Tools.shared
     @AppStorage("look for updates") private var byItself = true
     @State private var chosen: Repo.ID?
     @State private var adding = false
@@ -42,16 +42,9 @@ struct SettingsView: View {
                 Text(hub.downloads.map { "Downloaded splats are kept in \($0.path(percentEncoded: false))" } ?? "Add a folder to the sidebar to keep downloads in.").frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.secondary)
             }
             Section("Making Splats") {
-                ToolsRow(why: "COLMAP, Brush and Python, in \(maker.home.path(percentEncoded: false))")
-                if maker.tools {
-                    Toggle(isOn: Binding { helper.on } set: { $0 ? helper.start() : helper.stop() }) { Text("Let other Macs use this one"); Text("They can make their splats here while Splat Viewer is open.") }
-                    if let t = helper.trouble { Text(t).foregroundStyle(.red) }
-                    if let a = helper.address, let c = helper.code {
-                        LabeledContent("Address") { Text(a.isEmpty ? "No network" : a).textSelection(.enabled).monospaced() }
-                        LabeledContent("Code") { Text(c).textSelection(.enabled).monospaced() }
-                    }
-                    LabeledContent("Remove the tools") { Button("Remove") { maker.uninstall() }.disabled(maker.busy) }
-                }
+                ToolsRow(why: "COLMAP, Brush and Python, in \(tools.home.path(percentEncoded: false))")
+                if tools.ready { LabeledContent("Remove the tools") { Button("Remove") { tools.uninstall() }.disabled(maker.busy) } }
+                LabeledContent { Link("Get It", destination: guide) } label: { Text("Splat Helper"); Text("An app for the other computer, Windows or Mac, that makes the splats there.") }
             }
             Section("LUTs") {
                 LabeledContent {

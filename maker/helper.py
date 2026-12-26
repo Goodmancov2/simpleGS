@@ -25,11 +25,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from parent import listen                                                     # noqa: E402
+
 VERSION = 1
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"                                    # none that look alike
 PHOTO = re.compile(r"\d{5}\.jpg")
 JOB = re.compile(r"[0-9a-f]{16}")
 BIGGEST = 60 * 2 ** 20                                                        # of one photo
+TOLD = ("part", "say", "photos", "placed", "step", "steps", "splats")            # what make.py says that is worth keeping
 
 
 def key_from(code: str) -> bytes:
@@ -76,13 +80,23 @@ def card() -> str:
         return ""
 
 
+def awake(process):
+    """The computer doesn't fall asleep by itself until this process has ended. No setting is changed."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if process else 0))
+    elif sys.platform == "darwin" and process:
+        subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(process.pid)])
+
+
 class Jobs:
     """What has been handed in. One splat is made at a time; the others wait."""
 
     def __init__(self, folder: Path):
         self.folder, self.lock, self.all, self.now, self.process = folder, threading.RLock(), {}, None, None
-        self.closing = False
+        self.closing, self.quiet, self.book = False, False, folder / "past.json"
         folder.mkdir(parents=True, exist_ok=True)
+        self.past = json.loads(self.book.read_text()) if self.book.exists() else []     # the ones that were collected, newest first
         for d in sorted(folder.iterdir(), key=lambda d: d.stat().st_mtime):
             if JOB.fullmatch(d.name) and (d / "job.json").exists():            # from before this was closed
                 j = json.loads((d / "job.json").read_text())
@@ -102,9 +116,23 @@ class Jobs:
         self.keep(id)
         return id
 
+    def list(self) -> list:
+        """All of them for the window of Splat Helper, the newest first."""
+        with self.lock:
+            return [{"id": i, "photo": str(self.folder / i / "photos" / "00000.jpg"), **{k: v for k, v in j.items() if k not in ("clips", "sha256")}}
+                    for i, j in reversed(self.all.items())]
+
+    def clear(self):
+        with self.lock:
+            self.past = []
+            self.book.write_text("[]")
+
     def drop(self, id):
         with self.lock:
-            self.all.pop(id, None)
+            j = self.all.pop(id, None)
+            if j and j["state"] == "done":
+                self.past = ([{k: j[k] for k in ("name", "quality", "photos", "splats", "size", "took", "ended") if k in j}] + self.past)[:50]
+                self.book.write_text(json.dumps(self.past))
             if self.now == id and self.process:
                 self.process.stdin.close()                                   # make.py ends itself and its tools
                 try:
@@ -121,7 +149,7 @@ class Jobs:
                 id = next((i for i, j in self.all.items() if j["state"] == "waiting"), None)
                 if id:
                     self.now, j, d = id, self.all[id], self.folder / id
-                    j.update(state="working", say="Starting")
+                    j.update(state="working", say="Starting", part=0, started=time.time())
                     self.keep(id)
                     cmd = [sys.executable, HERE / "make.py", d / "photos", d / "splat.ply", "--work", d / "work", "--quality", j["quality"], "--with-parent"]
                     if j["clips"]:
@@ -131,7 +159,9 @@ class Jobs:
             if not id:
                 time.sleep(0.5)
                 continue
-            print(f"Making “{j['name']}”", flush=True)
+            awake(self.process)
+            if not self.quiet:
+                print(f"Making “{j['name']}”", flush=True)
             for line in self.process.stdout:
                 try:
                     what = json.loads(line)
@@ -140,8 +170,11 @@ class Jobs:
                 if "trouble" in what:
                     j.update(state="failed", say=what["trouble"])
                 else:
-                    j.update({k: what[k] for k in ("part", "say", "left") if k in what})
+                    j.update({k: what[k] for k in TOLD if k in what})
+                    if "say" in what:
+                        j["left"] = what.get("left")
             self.process.wait()
+            awake(None)
             if self.closing:
                 return                                                       # it goes on the next time
             with self.lock:
@@ -151,11 +184,12 @@ class Jobs:
                         with open(d / "splat.ply", "rb") as f:
                             while b := f.read(1 << 22):
                                 h.update(b)
-                        j.update(state="done", part=1, say="Ready", size=(d / "splat.ply").stat().st_size, sha256=h.hexdigest())
+                        j.update(state="done", part=1, say="Ready", left=None, took=round(time.time() - j["started"]), ended=time.time(), size=(d / "splat.ply").stat().st_size, sha256=h.hexdigest())
                     elif j["state"] != "failed":
                         j.update(state="failed", say="It stopped before it was finished.")
                     self.keep(id)
-                    print(f"“{j['name']}”: {j['say']}", flush=True)
+                    if not self.quiet:
+                        print(f"“{j['name']}”: {j['say']}", flush=True)
                 self.now = self.process = None
 
 
@@ -223,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._answer(404, {"error": "no such splat"}, nonce)
         job, folder, rest = jobs.all[id], jobs.folder / id, parts[2:]
         if self.command == "GET" and not rest:
-            return self._answer(200, {k: job[k] for k in ("state", "part", "say", "left", "size", "sha256") if k in job}, nonce)
+            return self._answer(200, {k: job[k] for k in ("state", "part", "say", "left", "size", "sha256") if job.get(k) is not None}, nonce)
         if self.command == "DELETE" and not rest:
             jobs.drop(id)
             return self._answer(200, {}, nonce)
@@ -233,6 +267,7 @@ class Handler(BaseHTTPRequestHandler):
             if shutil.disk_usage(folder).free < 5 * 2 ** 30:
                 return self._answer(507, {"error": "The other computer’s disk is nearly full."}, nonce)
             (folder / "photos" / rest[1]).write_bytes(body)
+            job["photos"] = max(job.get("photos", 0), int(rest[1][:5]) + 1)
             return self._answer(200, {}, nonce)
         if self.command == "POST" and rest == ["start"] and job["state"] in ("photos", "failed"):
             job.update(state="waiting", say="Waiting for another splat to finish" if jobs.now else "Starting")
@@ -263,9 +298,8 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, address, code, folder):
         super().__init__(address, Handler)
-        self.key, self.jobs, self.name = key_from(code), Jobs(folder / "jobs"), platform.node().split(".")[0] or "This computer"
+        self.code, self.key, self.jobs, self.name = code, key_from(code), Jobs(folder / "jobs"), platform.node().split(".")[0] or "This computer"
         self.card, self._seen, self._lock = card(), {}, threading.Lock()
-        sys.path.insert(0, str(HERE))
         from make import has_cuda
         self.own = has_cuda()                                                # whether our own trainer can run here
 
@@ -285,13 +319,40 @@ class Server(ThreadingHTTPServer):
             return True
 
 
-def stay_awake():
-    """While this runs the computer doesn't fall asleep by itself. No setting is changed."""
-    if os.name == "nt":
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
-    elif sys.platform == "darwin":
-        subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+def for_window(server, port, folder):
+    """Tells the program around this what goes on whenever it changes, and does what it asks for."""
+    def ended():
+        server.jobs.closing = True                                            # what is being made goes on the next time
+        if server.jobs.process:
+            server.jobs.process.stdin.close()
+            time.sleep(1)
+        os._exit(0)
+
+    def said(line):
+        try:
+            w = json.loads(line)
+        except ValueError:
+            return
+        if JOB.fullmatch(str(w.get("drop"))):
+            server.jobs.drop(w["drop"])
+        if w.get("clear"):
+            server.jobs.clear()
+        if w.get("new code"):
+            server.code = pairing(folder, True)
+            server.key = key_from(server.code)
+    server.jobs.quiet = True
+    listen(ended, said)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    before, looked, where = None, 0, []
+    while True:
+        if time.time() - looked > 5:                                          # the network may change
+            looked, where = time.time(), addresses()
+        now = json.dumps({"address": f"{where[0]}:{port}" if where else "", "code": server.code, "name": server.name, "card": server.card, "own": server.own,
+                          "jobs": server.jobs.list(), "past": server.jobs.past})
+        if now != before:
+            print(now, flush=True)
+            before = now
+        time.sleep(0.5)
 
 
 def main():
@@ -299,7 +360,7 @@ def main():
     ap.add_argument("--port", type=int, default=8771)
     ap.add_argument("--folder", type=Path, default=HERE / "data")
     ap.add_argument("--new-code", action="store_true", help="forget the computers that were paired")
-    ap.add_argument("--with-parent", action="store_true", help="stop when standard input closes")
+    ap.add_argument("--with-parent", action="store_true", help="for a window around this: talk in lines of JSON, and stop when standard input closes")
     a = ap.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     sys.stdout.reconfigure(errors="replace")                                  # a splat may be called something this window can't show
@@ -310,20 +371,9 @@ def main():
         said = "Splat Helper is open already, or another program uses its place on the network."
         print(json.dumps({"trouble": said}) if a.with_parent else said, flush=True)
         return 1
-    if a.with_parent:
-        def wait():
-            sys.stdin.buffer.read()
-            server.jobs.closing = True
-            if server.jobs.process:
-                server.jobs.process.stdin.close()
-                time.sleep(1)
-            os._exit(0)
-        threading.Thread(target=wait, daemon=True).start()
-    stay_awake()
     where = addresses()
-    if a.with_parent:                                                         # for the app that started this
-        print(json.dumps({"address": f"{where[0]}:{a.port}" if where else "", "code": code}), flush=True)
-        return server.serve_forever()
+    if a.with_parent:
+        return for_window(server, a.port, a.folder)
     print(f"\n  Splat Helper is ready on {server.name}.\n\n  In Splat Viewer, choose New Splat > Another Computer and enter:\n\n"
           f"      Address   {where[0] if where else '(no network)'}:{a.port}\n      Code      {code}\n\n"
           f"  Trains with {'our own trainer on the ' + server.card if server.own else 'Brush' + (' on the ' + server.card if server.card else '')}."

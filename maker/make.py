@@ -1,7 +1,7 @@
 """Makes a splat from photos: python make.py PHOTOS OUT.ply --work FOLDER [--quality quick|good|best]
 
 Says how it is going on standard output, one line of JSON at a time: {"part": 0..1, "say": "...", "left": seconds} and at
-the end {"done": "OUT.ply"} or {"trouble": "..."}. Everything the tools say goes to FOLDER/log.txt.
+the end {"done": "OUT.ply"} or {"trouble": "..."}. Now and then it adds photos, placed, step, steps and splats. Everything the tools say goes to FOLDER/log.txt.
 Every step that is finished is kept in FOLDER, so a run that was stopped goes on from there.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cameras                                                                # noqa: E402
 from cameras import Trouble, run                                              # noqa: E402
+from parent import listen                                                     # noqa: E402
 
 QUALITY = {"quick": dict(steps=7_000, side=1280, most=600_000), "good": dict(steps=20_000, side=1600, most=1_500_000),
            "best": dict(steps=30_000, side=1920, most=3_000_000)}
@@ -45,6 +46,13 @@ def has_cuda() -> bool:
         return False
 
 
+def count(ply: Path) -> int:
+    """How many splats are in the file."""
+    with open(ply, "rb") as f:
+        m = re.search(rb"element vertex (\d+)", f.read(4096))
+    return int(m[1]) if m else 0
+
+
 def brush(dataset: Path, work: Path, out: Path, steps: int, side: int, most: int, tell, log):
     """Trains with Brush, which runs on nearly any graphics card."""
     exe = tool("brush_app")
@@ -65,11 +73,11 @@ def brush(dataset: Path, work: Path, out: Path, steps: int, side: int, most: int
     def watch():
         marks = [(0, time.time())]
         while not over.wait(1):
-            n = newest()[0]
+            n, f = newest()
             if n > marks[-1][0]:
                 marks = (marks + [(n, time.time())])[-6:]
                 (n0, t0), (n1, t1) = marks[0], marks[-1]
-                tell(n / steps, "Training the splat", (t1 - t0) / (n1 - n0) * (steps - n))
+                tell(n / steps, "Training the splat", (t1 - t0) / (n1 - n0) * (steps - n), step=n, steps=steps, splats=count(f))
     threading.Thread(target=watch, daemon=True).start()
     try:
         run([exe, dataset, "--total-steps", steps, "--max-resolution", side, "--max-splats", most, "--growth-stop-iter", steps // 2,
@@ -108,7 +116,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     a.work.mkdir(parents=True, exist_ok=True)
     if a.with_parent:
-        threading.Thread(target=lambda: (sys.stdin.buffer.read(), stop()), daemon=True).start()
+        listen(stop)
     book, lock, said = open(a.work / "log.txt", "a", encoding="utf-8"), threading.Lock(), [0.0, "", 0.0]
 
     def say(**what):
@@ -121,11 +129,11 @@ def main(argv=None):
             book.flush()
     share = 1.0 if a.only_cameras else 0.3
 
-    def tell(part, text, left=None):
+    def tell(part, text, left=None, **more):
         now = time.time()
         if text != said[1] or now - said[2] > 1:
             said[:] = [part, text, now]
-            say(part=round(part, 4), say=text, **({"left": round(left)} if left is not None else {}))
+            say(part=round(part, 4), say=text, **({"left": round(left)} if left is not None else {}), **more)
     try:
         colmap = tool("colmap")
         if (a.photos / "sparse" / "0" / "images.txt").exists():               # the cameras were solved elsewhere
@@ -136,22 +144,23 @@ def main(argv=None):
             names = sorted(p.name for p in a.photos.glob("*.jpg"))
             clips = [names[s:e] for s, e in a.clips] if a.clips else None
             placed = cameras.solve(a.photos, a.work, colmap, [c for c in clips if c] if clips else None, lambda p, s: tell(p * share, s), log)
-            say(note=f"{placed} of {len(names)} photos found their place")
+            say(photos=len(names), placed=placed)
             dataset = a.work / "dataset"
         if a.only_cameras:
             return say(done=str(dataset))
         a.out.parent.mkdir(parents=True, exist_ok=True)
         part = a.out.with_name(a.out.name + ".part")
-        rest = lambda p, s, left=None: tell(share + (1 - share) * p, s, left)
+        rest = lambda p, s, left=None, **more: tell(share + (1 - share) * p, s, left, **more)
         rest(0, "Getting ready to train")
         if has_cuda():
             import train
             train.train(dataset, part, tell=rest, log=log, **QUALITY[a.quality])
         else:
             brush(dataset, a.work, part, tell=rest, log=log, **QUALITY[a.quality])
+        n = count(part)
         with_view(part, dataset)
         os.replace(part, a.out)
-        say(done=str(a.out))
+        say(done=str(a.out), splats=n)
     except Trouble as e:
         log(f"TROUBLE {e}")
         say(trouble=str(e))

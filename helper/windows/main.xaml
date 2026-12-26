@@ -1,0 +1,25 @@
+<DockPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" LastChildFill="True">
+  <Border DockPanel.Dock="Bottom" Padding="14,8,14,8" BorderBrush="{DynamicResource Track}" BorderThickness="0,1,0,0">
+    <DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Name="Guide" Style="{DynamicResource Quiet}" Content="Help"/><Button Name="Remove" Style="{DynamicResource Quiet}" Content="Uninstall..."/></StackPanel>
+      <TextBlock Name="Runs" Style="{DynamicResource Soft1}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0"/></DockPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24,20,24,24">
+    <TextBlock Name="Trouble" Foreground="#E5484D" TextWrapping="Wrap" Margin="0,0,0,16" Visibility="Collapsed"/>
+    <DockPanel Margin="0,0,0,8"><Button Name="NewCode" DockPanel.Dock="Right" Style="{DynamicResource Quiet}" Content="New Code"/><TextBlock Style="{DynamicResource Head}" Text="Connect"/></DockPanel>
+    <Border Style="{DynamicResource Box}"><Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="38"/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock Text="Address" VerticalAlignment="Center"/><TextBlock Name="Address" Grid.Column="1" Style="{DynamicResource Big}" Text="Starting"/><Button Name="CopyAddress" Grid.Column="2" Style="{DynamicResource Quiet}" Content="Copy"/>
+      <TextBlock Grid.Row="1" Text="Code" VerticalAlignment="Center"/><TextBlock Name="Code" Grid.Row="1" Grid.Column="1" Style="{DynamicResource Big}"/><Button Name="CopyCode" Grid.Row="1" Grid.Column="2" Style="{DynamicResource Quiet}" Content="Copy"/>
+      <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Style="{DynamicResource Soft1}" FontSize="12" Margin="0,6,0,4" Text="In Splat Viewer on your other computer, open Creator, choose Another Computer, and enter these. If Windows asks about the network, choose Allow."/>
+    </Grid></Border>
+    <TextBlock Style="{DynamicResource Head}" Text="Now" Margin="0,24,0,12"/>
+    <Border Style="{DynamicResource Box}"><StackPanel>
+      <TextBlock Name="Empty" Style="{DynamicResource Soft1}" Margin="0,6,0,6" Text="Nothing to do yet. Splats appear here as soon as Splat Viewer sends one."/><StackPanel Name="Now"/>
+    </StackPanel></Border>
+    <StackPanel Name="Collected" Visibility="Collapsed">
+      <DockPanel Margin="0,24,0,8"><Button Name="Clear" DockPanel.Dock="Right" Style="{DynamicResource Quiet}" Content="Clear"/><TextBlock Style="{DynamicResource Head}" Text="Collected"/></DockPanel>
+      <Border Style="{DynamicResource Box}"><StackPanel Name="Past"/></Border>
+    </StackPanel>
+  </StackPanel></ScrollViewer>
+</DockPanel>

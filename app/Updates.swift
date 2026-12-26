@@ -42,7 +42,7 @@ import SwiftUI
         return Version(number: n, notes: l.body ?? "", link: f.browser_download_url, size: f.size, sum: String(sum.dropFirst(7)))
     }
     func install(_ v: Version) {
-        if MainActor.assumeIsolated({ Maker.shared.busy || Maker.shared.installing != nil }) { state = .failed("A splat is being made. Update when it’s finished."); return }
+        if MainActor.assumeIsolated({ Maker.shared.busy || Tools.shared.installing != nil }) { state = .failed("A splat is being made. Update when it’s finished."); return }
         state = .fetching(v)
         Task {
             do { try await put(v) } catch { state = .failed(error.localizedDescription); return }

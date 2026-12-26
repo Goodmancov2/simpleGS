@@ -303,7 +303,7 @@ def train(dataset: Path, out: Path, steps: int, side: int, most: int, tell=lambd
             now = time.time()
             pace = (now - mark) / 100 if pace is None else 0.8 * pace + 0.2 * (now - mark) / 100
             mark, miss = now, torch.stack(list(recent)).mean().item()
-            tell((step + 1) / steps * 0.98, "Training the splat", pace * (steps - step - 1) * (1.15 if growing else 1))
+            tell((step + 1) / steps * 0.98, "Training the splat", pace * (steps - step - 1) * (1.15 if growing else 1), step=step + 1, steps=steps, splats=len(p["means"]))
             if step % 500 == 499:
                 log(f"step {step + 1}/{steps}: error {miss:.4f}, {len(p['means'])} splats, {skipped} steps skipped")
                 best = min(best, miss)

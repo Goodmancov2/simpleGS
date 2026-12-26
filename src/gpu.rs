@@ -12,10 +12,15 @@ pub struct Gpu { pub instance: Instance, pub adapter: Adapter, pub dev: Device, 
 
 impl Gpu {
     pub fn new() -> Gpu {
-        let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
-        let adapter = block_on(instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() })).expect("no graphics card found");
-        let (dev, que) = block_on(adapter.request_device(&DeviceDescriptor { required_limits: adapter.limits(), required_features: adapter.features() & Features::INDIRECT_FIRST_INSTANCE, ..Default::default() })).expect("the graphics card did not start");
-        Gpu { instance, adapter, dev, que }
+        // On Windows Vulkan is the quicker of the two, and DirectX 12 is there where Vulkan isn't.
+        let ways: &[Backends] = if cfg!(windows) { &[Backends::VULKAN, Backends::DX12] } else { &[Backends::PRIMARY] };
+        ways.iter().find_map(|&w| Gpu::with(w)).expect("a graphics card that can draw splats")
+    }
+    fn with(backends: Backends) -> Option<Gpu> {
+        let instance = Instance::new(InstanceDescriptor { backends, ..InstanceDescriptor::new_without_display_handle() });
+        let adapter = block_on(instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() })).ok()?;
+        let (dev, que) = block_on(adapter.request_device(&DeviceDescriptor { required_limits: adapter.limits(), required_features: adapter.features() & Features::INDIRECT_FIRST_INSTANCE, ..Default::default() })).ok()?;
+        Some(Gpu { instance, adapter, dev, que })
     }
 }
 

@@ -8,11 +8,25 @@ version=$(plist CFBundleShortVersionString) repo=$(plist UpdateRepository)
 out=$(mktemp -d)
 zsh app.sh "$out"
 codesign --verify --strict "$out/Splat Viewer.app"
-if strings -a "$out/Splat Viewer.app/Contents/MacOS/splat-viewer" | grep -F -e "$HOME" -e "$USER"; then echo "Folder names from this Mac are in the app. Not published."; exit 1; fi
 ditto -c -k --keepParent "$out/Splat Viewer.app" "$out/splat-viewer.zip"
 zsh installer.sh "$out/Splat Viewer.app" "$out/Splat-Viewer.dmg"
-mkdir -p "$out/Splat Helper/files/maker"
-cp "windows/Splat Helper.cmd" "$out/Splat Helper/"; cp windows/setup.ps1 "$out/Splat Helper/files/"; cp maker/*.py "$out/Splat Helper/files/maker/"; cp LICENSE THIRD-PARTY-LICENCES.txt "$out/Splat Helper/files/"
-(cd "$out" && zip -qr -X Splat-Helper.zip "Splat Helper")
+zsh helper/mac/app.sh "$out"
+codesign --verify --strict "$out/Splat Helper.app"
+zsh installer.sh "$out/Splat Helper.app" "$out/Splat-Helper.dmg"
+# These two are built on Windows, with helper/windows/build.cmd and with cargo build --release in windows/.
+viewer=windows/Splat-Viewer-Setup.exe
+python3 -B windows/sources.py --check "$viewer"
+cp "$viewer" "$out/"
+setup=helper/windows/Splat-Helper-Setup.exe
+python3 -B helper/windows/pack.py --check "$setup"
+cp "$setup" "$out/"
+# No folder or user names from the computers these were built on. local.env can name more of them, in PRIVATE.
+[[ -f local.env ]] && source ./local.env
+python3 -B - "$out/Splat Viewer.app/Contents/MacOS/splat-viewer" "$out/Splat Helper.app/Contents/MacOS/splat-helper" "$setup" "$viewer" "$HOME" "$USER" ${=PRIVATE} <<'PY'
+import sys
+for f in sys.argv[1:5]:
+    d = open(f, "rb").read()
+    if any(n.encode(c) in d for n in sys.argv[5:] for c in ("utf-8", "utf-16-le")): sys.exit(f"Names from this computer are in {f}. Not published.")
+PY
 # the zip is what the app updates from, the disk image is for people.
-gh release create "v$version" "$out/splat-viewer.zip" "$out/Splat-Viewer.dmg" "$out/Splat-Helper.zip" --repo "$repo" --title "Splat Viewer $version" --notes "$1"
+gh release create "v$version" "$out/splat-viewer.zip" "$out/Splat-Viewer.dmg" "$out/Splat-Viewer-Setup.exe" "$out/Splat-Helper.dmg" "$out/Splat-Helper-Setup.exe" --repo "$repo" --title "Splat Viewer $version" --notes "$1"

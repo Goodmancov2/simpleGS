@@ -1,0 +1,50 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="BackLight" Color="#F3F3F3"/><SolidColorBrush x:Key="BackDark" Color="#202020"/>
+  <SolidColorBrush x:Key="CardLight" Color="#FBFBFB"/><SolidColorBrush x:Key="CardDark" Color="#2B2B2B"/>
+  <SolidColorBrush x:Key="LineLight" Color="#E5E5E5"/><SolidColorBrush x:Key="LineDark" Color="#1D1D1D"/>
+  <SolidColorBrush x:Key="TextLight" Color="#1B1B1B"/><SolidColorBrush x:Key="TextDark" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="SoftLight" Color="#5F5F5F"/><SolidColorBrush x:Key="SoftDark" Color="#C8C8C8"/>
+  <SolidColorBrush x:Key="ButtonLight" Color="#FEFEFE"/><SolidColorBrush x:Key="ButtonDark" Color="#373737"/>
+  <SolidColorBrush x:Key="OverLight" Color="#EFEFEF"/><SolidColorBrush x:Key="OverDark" Color="#424242"/>
+  <SolidColorBrush x:Key="TrackLight" Color="#DCDCDC"/><SolidColorBrush x:Key="TrackDark" Color="#474747"/>
+  <SolidColorBrush x:Key="AccentLight" Color="#0067C0"/><SolidColorBrush x:Key="AccentDark" Color="#4CC2FF"/>
+  <SolidColorBrush x:Key="OnLight" Color="#FFFFFF"/><SolidColorBrush x:Key="OnDark" Color="#000000"/>
+
+  <Style x:Key="Plain" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource Button}"/><Setter Property="Padding" Value="14,5,14,6"/><Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="B" CornerRadius="4" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Track}" BorderThickness="1" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Over}"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Text}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Main1" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="B" CornerRadius="4" Background="{DynamicResource Accent}" Padding="28,7,28,8"><ContentPresenter HorizontalAlignment="Center" TextElement.Foreground="{DynamicResource On}"/></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.9"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Quiet" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="B" CornerRadius="4" Background="Transparent" Padding="10,4,10,5"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Over}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Over}"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Bar" TargetType="ProgressBar">
+    <Setter Property="Height" Value="4"/><Setter Property="Maximum" Value="1"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar">
+      <Grid><Border x:Name="PART_Track" CornerRadius="2" Background="{DynamicResource Track}"/><Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left" Background="{DynamicResource Accent}"/></Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Box" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Card}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="16,10,16,10"/>
+  </Style>
+  <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style x:Key="Soft1" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Soft}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style x:Key="Big" TargetType="TextBlock"><Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/><Setter Property="FontSize" Value="17"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+</ResourceDictionary>

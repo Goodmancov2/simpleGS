@@ -2,11 +2,9 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-private let guide = URL(string: "https://github.com/Goodmancov2/simpleGS#make-a-splat-from-a-video")!
+let guide = URL(string: "https://github.com/Goodmancov2/simpleGS#make-a-splat-from-a-video")!
 private let notebook = URL(string: "https://colab.research.google.com/github/Goodmancov2/simpleGS/blob/main/colab/simpleGS.ipynb")!
 func isVideo(_ u: URL) -> Bool { UTType(filenameExtension: u.pathExtension)?.conforms(to: .movie) == true }
-/// "About 12 minutes left"
-func timeLeft(_ s: Int) -> String { s < 60 ? "Less than a minute left" : "About \(Duration.seconds((s + 30) / 60 * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide))) left" }
 
 /// Making a splat, from choosing the video to opening the result.
 struct Creator: View {
@@ -26,9 +24,10 @@ private struct Choices: View {
     @AppStorage("quality") private var quality = Maker.Quality.good
     @AppStorage("made on") private var place = Maker.Place.mac
 
-    private var ready: Bool { !maker.videos.isEmpty && !clean.isEmpty && maker.folder != nil && (place == .other ? pair != nil : maker.tools) }
+    private var ready: Bool { !maker.videos.isEmpty && !clean.isEmpty && maker.folder != nil && (place == .other ? pair != nil : Tools.shared.ready) }
     private var clean: String { maker.name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") }
 
+    @State private var width: CGFloat = 0
     var body: some View {
         Form {
             Section {
@@ -63,13 +62,14 @@ private struct Choices: View {
                 }
             }
         }
-        .formStyle(.grouped).scrollContentBackground(.hidden).frame(maxWidth: 560)
+        .formStyle(.grouped).scrollContentBackground(.hidden)
+        .contentMargins(.horizontal, max(0, (width - 560) / 2), for: .scrollContent).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .safeAreaInset(edge: .bottom) {
             Button { maker.start(Maker.Job(name: clean, videos: maker.videos, quality: quality, place: place, folder: maker.folder!)); maker.videos = []; maker.name = "" } label: { Text("Make Splat").frame(minWidth: 140) }
                 .buttonStyle(.glassProminent).controlSize(.large).disabled(!ready).padding(.vertical, 16)
         }
         .onAppear {
-            maker.look()
+            Tools.shared.look()
             if maker.folder.map(library.folders.contains) != true { if case .folder(let f)? = library.place, library.folders.contains(f) { maker.folder = f } else { maker.folder = library.folders.first } }
         }
     }
@@ -113,20 +113,20 @@ private struct VideoRow: View {
 /// Whether the tools are on this Mac, and a button that puts them there.
 struct ToolsRow: View {
     let why: String
-    private let maker = Maker.shared
+    private let tools = Tools.shared
     var body: some View {
-        if let i = maker.installing {
+        if let i = tools.installing {
             VStack(alignment: .leading, spacing: 6) {
-                HStack { Text(i.say).foregroundStyle(.secondary); Spacer(); Button("Stop") { maker.stopInstalling() } }
+                HStack { Text(i.say).foregroundStyle(.secondary); Spacer(); Button("Stop") { tools.stop() } }
                 ProgressView(value: i.part)
             }
         } else {
             LabeledContent {
-                if maker.tools { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Installed") } else { Button("Install") { maker.install() } }
+                if tools.ready { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Installed") } else { Button("Install") { tools.install() } }
             } label: {
-                Text(maker.tools ? "Ready on this Mac" : "Not set up on this Mac yet")
-                Text(maker.tools ? why : "\(why) Downloads about 200 MB into \(maker.home.deletingLastPathComponent().path(percentEncoded: false)).")
-                if let t = maker.installTrouble { Text(t).foregroundStyle(.red) }
+                Text(tools.ready ? "Ready on this Mac" : "Not set up on this Mac yet")
+                Text(tools.ready ? why : "\(why) Downloads about 200 MB into \(tools.home.deletingLastPathComponent().path(percentEncoded: false)).")
+                if let t = tools.trouble { Text(t).foregroundStyle(.red) }
             }
         }
     }
