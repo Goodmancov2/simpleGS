@@ -1,5 +1,7 @@
 # simpleGS
 
+![A splat of a lighthouse open in Splat Viewer](docs/viewer.png)
+
 Splat Viewer, an app for Mac and Windows. It shows Gaussian splats and makes them from your own videos.
 
 ## Installation
@@ -34,9 +36,13 @@ To open a single file, drop it on the window, or press ⌘O on a Mac and Ctrl+O 
 
 ### Browse
 
+![The library, with a cover for each splat](docs/library.png)
+
 Move the pointer across a cover to turn the splat. Double-click a cover to open it, or select it and press Return. You can search, sort and rename from the library.
 
 ### Make a splat from a video
+
+![Creator, with a video chosen and Good quality picked](docs/creator.png)
 
 Film first: walk slowly all the way round your subject, two or three times at different heights, and keep it in view. One to three minutes is plenty.
 
@@ -114,6 +120,8 @@ To remove it:
 | Full screen | fn-F on a Mac, F11 on Windows |
 
 The toolbar has buttons to reset the view, save a picture and open the side panel. In the side panel you can set the light and lens, turn a splat the right way up, and choose the view it opens with.
+
+![A splat of a mountain lake with the side panel open](docs/side-panel.png)
 
 ### Colour with LUTs
 
